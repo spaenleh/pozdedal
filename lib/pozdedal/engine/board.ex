@@ -47,18 +47,35 @@ defmodule Pozdedal.Engine.Board do
   end
 
   defp check_path_connection(board, pos, rotated) do
-    candidate = %{board | tiles: Map.put(board.tiles, pos, rotated)}
-    paths = global_paths(candidate)
-
     connects? =
-      Enum.any?(global_cells(pos, rotated), fn cell ->
-        Enum.any?(@sides, fn side ->
-          next = step(cell, side)
-          MapSet.member?(paths, next) and tile_of(next, rotated.size) != pos
-        end)
+      Enum.any?(@sides, fn side ->
+        case at(board, step(pos, side)) do
+          nil -> false
+          neighbour -> edges_meet?(rotated, neighbour, side)
+        end
       end)
 
-    if connects?, do: {:ok, candidate}, else: {:error, :no_path_connection}
+    if connects?,
+      do: {:ok, %{board | tiles: Map.put(board.tiles, pos, rotated)}},
+      else: {:error, :no_path_connection}
+  end
+
+  # True when a path cell on `card`'s edge facing `side` touches a path cell
+  # on the facing edge of `neighbour`.
+  defp edges_meet?(card, neighbour, side) do
+    last = card.size - 1
+
+    Enum.any?(0..last, fn i ->
+      {mine, theirs} =
+        case side do
+          {1, 0} -> {{last, i}, {0, i}}
+          {-1, 0} -> {{0, i}, {last, i}}
+          {0, 1} -> {{i, last}, {i, 0}}
+          {0, -1} -> {{i, 0}, {i, last}}
+        end
+
+      MapSet.member?(card.paths, mine) and MapSet.member?(neighbour.paths, theirs)
+    end)
   end
 
   @doc "Every `{pos, rotation}` at which `card` may legally be laid."
@@ -173,8 +190,6 @@ defmodule Pozdedal.Engine.Board do
   defp step({a, b}, {da, db}), do: {a + da, b + db}
 
   defp to_global({col, row}, size, {x, y}), do: {col * size + x, row * size + y}
-
-  defp tile_of({gx, gy}, size), do: {Integer.floor_div(gx, size), Integer.floor_div(gy, size)}
 
   defp global_cells(pos, card), do: Enum.map(card.paths, &to_global(pos, card.size, &1))
 

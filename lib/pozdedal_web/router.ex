@@ -34,6 +34,14 @@ defmodule PozdedalWeb.Router do
     # as long as you are also using SSL (which you should anyway).
     import Phoenix.LiveDashboard.Router
 
+    # The card editor writes into priv/card_sets: a development tool only.
+    scope "/editor", PozdedalWeb do
+      pipe_through :browser
+
+      live "/", CardEditorLive, :index
+      live "/:set_id", CardEditorLive, :show
+    end
+
     scope "/dev" do
       pipe_through :browser
 

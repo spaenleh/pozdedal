@@ -86,6 +86,7 @@ defmodule PozdedalWeb do
       import Phoenix.HTML
       # Core UI components
       import PozdedalWeb.CoreComponents
+      import PozdedalWeb.CardComponents
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS
