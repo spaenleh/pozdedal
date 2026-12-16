@@ -38,3 +38,6 @@ npm-debug.log
 
 # macOS
 .DS_Store
+
+# Deployment secrets (see .env.example)
+.env
