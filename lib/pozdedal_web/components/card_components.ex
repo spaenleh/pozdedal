@@ -52,7 +52,7 @@ defmodule PozdedalWeb.CardComponents do
   attr :class, :any, default: nil
   attr :editable, :boolean, default: false, doc: "cells emit `cell` click events"
   attr :marked, :list, default: [], doc: "cells drawn with a selection ring"
-  attr :rest, :global
+  attr :rest, :global, include: ~w(x y width height)
 
   def card_svg(assigns) do
     assigns = assign(assigns, :cells, layout(assigns.card))

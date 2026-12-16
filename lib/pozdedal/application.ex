@@ -12,8 +12,7 @@ defmodule Pozdedal.Application do
       Pozdedal.Repo,
       {DNSCluster, query: Application.get_env(:pozdedal, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Pozdedal.PubSub},
-      # Start a worker by calling: Pozdedal.Worker.start_link(arg)
-      # {Pozdedal.Worker, arg},
+      Pozdedal.HotSeat,
       # Start to serve requests, typically the last entry
       PozdedalWeb.Endpoint
     ]

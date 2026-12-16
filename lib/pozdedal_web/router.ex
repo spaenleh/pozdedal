@@ -17,7 +17,8 @@ defmodule PozdedalWeb.Router do
   scope "/", PozdedalWeb do
     pipe_through :browser
 
-    get "/", PageController, :home
+    live "/", PlayLive, :new
+    live "/play/:id", PlayLive, :play
   end
 
   # Other scopes may use custom stacks.
