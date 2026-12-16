@@ -24,16 +24,20 @@ and milestones are in [docs/PLAN.md](docs/PLAN.md).
 `docker-compose.yml` runs the app and Postgres:
 
 ```sh
-export SECRET_KEY_BASE=$(openssl rand -base64 48)
-export PHX_HOST=games.example.org     # your public host name (default: localhost)
-export POSTGRES_PASSWORD=change-me     # optional, defaults to "pozdedal"
+cp .env.example .env    # fill in SECRET_KEY_BASE, PHX_HOST, POSTGRES_PASSWORD
 docker compose up -d --build
 ```
 
+Compose reads `.env` next to the compose file (it is git- and docker-ignored);
+exporting the variables in the shell works too.
+
 On every start the app applies database migrations and imports the original
-card set if it is missing. It listens on port 4000 (`APP_PORT` changes the host
-port). For a public server, put a reverse proxy with TLS in front of it and
-let WebSockets through.
+card set if it is missing. It is published on `127.0.0.1:4000` by default:
+`APP_PORT` changes the port, and `APP_BIND` the address (set it to the host's
+LAN address when the reverse proxy runs on another machine). Docker-published
+ports bypass host firewalls such as ufw. For a public server, put a reverse
+proxy with TLS in front of it and let WebSockets through; `PHX_HOST` must be
+the public host name or LiveView refuses the WebSocket connection.
 
 Online games live in Postgres as a move log. A server restart loses
 nothing: an open table picks up where it was the next time someone opens it.
