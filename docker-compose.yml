@@ -1,0 +1,43 @@
+# Self-hosting: the app and its Postgres database.
+#
+#   export SECRET_KEY_BASE=$(mix phx.gen.secret)   # or: openssl rand -base64 48
+#   export PHX_HOST=games.example.org              # the public host name
+#   docker compose up -d --build
+#
+# Migrations and the original card set are applied on every start.
+# Put a TLS-terminating reverse proxy (Caddy, nginx, Traefik…) in front of port 4000
+# for a public server; WebSockets must be passed through.
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pozdedal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pozdedal}
+      POSTGRES_DB: pozdedal
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pozdedal -d pozdedal"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ecto://pozdedal:${POSTGRES_PASSWORD:-pozdedal}@db/pozdedal
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE (mix phx.gen.secret)}
+      PHX_HOST: ${PHX_HOST:-localhost}
+      PORT: "4000"
+    ports:
+      - "${APP_PORT:-4000}:4000"
+    command: ["sh", "-c", "/app/bin/migrate && exec /app/bin/server"]
+
+volumes:
+  db-data:

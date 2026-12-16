@@ -92,6 +92,23 @@ defmodule Pozdedal.Engine.Game do
     end
   end
 
+  @typedoc "A move as stored in a game's move log."
+  @type move ::
+          {:lay, term(), Board.pos(), integer()}
+          | {:harvest, [Board.pos()]}
+          | :end_turn
+          | :pass
+
+  @doc "Applies one move for `player` (see `t:move/0`)."
+  @spec play(t(), player(), move()) :: {:ok, t()} | {:error, term()}
+  def play(game, player, {:lay, card_id, pos, rotation}),
+    do: lay(game, player, card_id, pos, rotation)
+
+  def play(game, player, {:harvest, targets}), do: harvest(game, player, targets)
+  def play(game, player, :end_turn), do: end_turn(game, player)
+  def play(game, player, :pass), do: pass(game, player)
+  def play(_game, _player, _move), do: {:error, :unknown_move}
+
   @spec current_player(t()) :: player()
   def current_player(game), do: Enum.at(game.players, game.current)
 

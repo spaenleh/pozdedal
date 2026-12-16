@@ -181,4 +181,17 @@ defmodule Pozdedal.Engine.GameTest do
     {:ok, g} = Game.end_turn(g, player)
     g
   end
+
+  describe "play/3" do
+    test "dispatches moves and rejects unknown ones" do
+      game = new_game(crosses(12))
+      [card | _] = game.hands[:p1]
+      [{pos, rot} | _] = Board.legal_placements(game.board, card)
+
+      assert {:ok, laid} = Game.play(game, :p1, {:lay, card.id, pos, rot})
+      assert {:ok, ended} = Game.play(laid, :p1, :end_turn)
+      assert Game.current_player(ended) == :p2
+      assert {:error, :unknown_move} = Game.play(game, :p1, :dance)
+    end
+  end
 end

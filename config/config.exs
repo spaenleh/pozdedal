@@ -56,7 +56,7 @@ config :spark,
 
 config :pozdedal,
   ecto_repos: [Pozdedal.Repo],
-  ash_domains: [Pozdedal.Catalog],
+  ash_domains: [Pozdedal.Catalog, Pozdedal.Play],
   generators: [timestamp_type: :utc_datetime]
 
 # Configure the endpoint

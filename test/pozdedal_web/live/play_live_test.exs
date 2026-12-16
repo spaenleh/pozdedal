@@ -20,7 +20,7 @@ defmodule PozdedalWeb.PlayLiveTest do
   end
 
   defp start(conn, seed) do
-    {:ok, view, _html} = live(conn, ~p"/?seed=#{seed}")
+    {:ok, view, _html} = live(conn, ~p"/local?seed=#{seed}")
 
     view
     |> form("#setup-form", setup: %{p1: "Ann", p2: "Bob"})
@@ -49,7 +49,7 @@ defmodule PozdedalWeb.PlayLiveTest do
   end
 
   test "rejects a single player", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/local")
 
     html = view |> form("#setup-form", setup: %{p1: "Ann"}) |> render_submit()
     assert html =~ "at least two player names"
@@ -77,7 +77,7 @@ defmodule PozdedalWeb.PlayLiveTest do
 
     view |> element("#end-turn") |> render_click()
     assert has_element?(view, "#curtain", "Bob")
-    assert has_element?(view, "#score-Ann", "2 in hand")
+    assert has_element?(view, "#score-0", "2 in hand")
 
     # a reload resumes the game, hands hidden again
     {:ok, reloaded, _html} = live(conn, path)
@@ -86,8 +86,8 @@ defmodule PozdedalWeb.PlayLiveTest do
   end
 
   test "an unknown game id sends back to the setup page", %{conn: conn} do
-    assert {:error, {:live_redirect, %{to: "/", flash: %{"error" => _}}}} =
-             live(conn, ~p"/play/nope")
+    assert {:error, {:live_redirect, %{to: "/local", flash: %{"error" => _}}}} =
+             live(conn, ~p"/local/nope")
   end
 
   test "harvests a reachable matching card", %{conn: conn, cards: cards} do
@@ -108,7 +108,7 @@ defmodule PozdedalWeb.PlayLiveTest do
 
     html = view |> element("#harvest") |> render_click()
     assert html =~ "Ann harvested 1 card(s)"
-    assert has_element?(view, "#score-Ann", "1 harvested")
+    assert has_element?(view, "#score-0", "1 harvested")
   end
 
   test "explains a wrong claim and lets the player retry", %{conn: conn, cards: cards} do

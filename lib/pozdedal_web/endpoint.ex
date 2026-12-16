@@ -8,7 +8,9 @@ defmodule PozdedalWeb.Endpoint do
     store: :cookie,
     key: "_pozdedal_key",
     signing_salt: "6xqQl3Mk",
-    same_site: "Lax"
+    same_site: "Lax",
+    # Keep guests (and their seats) across browser restarts.
+    max_age: 60 * 60 * 24 * 365
   ]
 
   socket "/live", Phoenix.LiveView.Socket,

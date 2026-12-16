@@ -8,6 +8,7 @@ defmodule PozdedalWeb.Router do
     plug :put_root_layout, html: {PozdedalWeb.Layouts, :root}
     plug :protect_from_forgery
     plug :put_secure_browser_headers
+    plug PozdedalWeb.Guest
   end
 
   pipeline :api do
@@ -17,8 +18,12 @@ defmodule PozdedalWeb.Router do
   scope "/", PozdedalWeb do
     pipe_through :browser
 
-    live "/", PlayLive, :new
-    live "/play/:id", PlayLive, :play
+    live_session :guest, on_mount: PozdedalWeb.Guest do
+      live "/", HomeLive, :index
+      live "/g/:code", MatchLive, :show
+      live "/local", PlayLive, :new
+      live "/local/:id", PlayLive, :play
+    end
   end
 
   # Other scopes may use custom stacks.

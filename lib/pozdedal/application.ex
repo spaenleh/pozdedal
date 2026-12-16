@@ -13,6 +13,8 @@ defmodule Pozdedal.Application do
       {DNSCluster, query: Application.get_env(:pozdedal, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Pozdedal.PubSub},
       Pozdedal.HotSeat,
+      {Registry, keys: :unique, name: Pozdedal.Play.Registry},
+      {DynamicSupervisor, name: Pozdedal.Play.Supervisor, strategy: :one_for_one},
       # Start to serve requests, typically the last entry
       PozdedalWeb.Endpoint
     ]
