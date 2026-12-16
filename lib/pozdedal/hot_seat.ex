@@ -3,6 +3,8 @@ defmodule Pozdedal.HotSeat do
   In-memory store for local hot-seat games, so a page reload or a LiveView
   reconnect finds the game again. Games are lost when the server restarts and
   dropped after a day without a move.
+
+  An entry is the game and the set of players the computer plays for.
   """
 
   use GenServer
@@ -15,25 +17,32 @@ defmodule Pozdedal.HotSeat do
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
+  @type entry :: %{game: Game.t(), bots: MapSet.t(Game.player())}
+
   @doc "Stores a new game and returns its id."
-  @spec create(Game.t()) :: String.t()
-  def create(%Game{} = game) do
+  @spec create(Game.t(), MapSet.t(Game.player())) :: String.t()
+  def create(%Game{} = game, bots \\ MapSet.new()) do
     id = 9 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
-    put(id, game)
+    :ets.insert(@table, {id, %{game: game, bots: bots}, now()})
     id
   end
 
-  @spec fetch(String.t()) :: {:ok, Game.t()} | :error
+  @spec fetch(String.t()) :: {:ok, entry()} | :error
   def fetch(id) do
     case :ets.lookup(@table, id) do
-      [{^id, game, _at}] -> {:ok, game}
+      [{^id, entry, _at}] -> {:ok, entry}
       [] -> :error
     end
   end
 
+  @doc "Replaces the game of an existing entry."
   @spec put(String.t(), Game.t()) :: :ok
   def put(id, %Game{} = game) do
-    :ets.insert(@table, {id, game, now()})
+    case fetch(id) do
+      {:ok, entry} -> :ets.insert(@table, {id, %{entry | game: game}, now()})
+      :error -> :ets.insert(@table, {id, %{game: game, bots: MapSet.new()}, now()})
+    end
+
     :ok
   end
 

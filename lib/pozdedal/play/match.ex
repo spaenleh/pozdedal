@@ -38,6 +38,13 @@ defmodule Pozdedal.Play.Match do
       change Pozdedal.Play.Changes.StartMatch
     end
 
+    update :configure do
+      description "Changes the variant settings (see `Pozdedal.Settings`) while in the lobby."
+      accept [:settings]
+      require_atomic? false
+      validate attribute_equals(:status, :lobby), message: "the game has already started"
+    end
+
     update :finish do
       accept []
       change set_attribute(:status, :finished)
@@ -57,6 +64,13 @@ defmodule Pozdedal.Play.Match do
     attribute :seed, :integer, allow_nil?: false, public?: true
     attribute :card_set_name, :string, allow_nil?: false, public?: true
     attribute :cards, {:array, :map}, allow_nil?: false, public?: true
+
+    attribute :settings, :map,
+      allow_nil?: false,
+      default: %{},
+      public?: true,
+      description: "Variant settings, see `Pozdedal.Settings`."
+
     timestamps()
   end
 

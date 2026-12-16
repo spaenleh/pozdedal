@@ -4,8 +4,9 @@ defmodule Pozdedal.Engine.Game do
   `{:ok, game}` or `{:error, reason}`, leaving the game untouched on error.
 
   A turn is: `lay/5` one card from the hand, then either `harvest/3` (which ends
-  the turn when the claim is valid) or `end_turn/2`. A player who cannot lay
-  any card calls `pass/2` and keeps their hand.
+  the turn when the claim is valid) or `end_turn/2`. Outside Hard mode,
+  `take_back/2` returns the laid card to the hand to lay again. A player who
+  cannot lay any card calls `pass/2` and keeps their hand.
   """
 
   alias Pozdedal.Engine.{Board, Card}
@@ -20,14 +21,27 @@ defmodule Pozdedal.Engine.Game do
     :board,
     :harvested,
     :laid_pos,
+    :before_lay,
     hand_size: 2,
+    mode: :normal,
+    last_claim: nil,
     current: 0,
     phase: :lay,
     status: :playing,
     passed: MapSet.new()
   ]
 
+  @modes [:easy, :normal, :hard]
+
   @type player :: term()
+
+  @typedoc """
+  How a wrong harvest claim is treated: `:easy` and `:normal` explain it and
+  let the player try again (Easy also shows the harvestable cards, which is
+  the interface's job), `:hard` ends the turn without a harvest.
+  """
+  @type mode :: :easy | :normal | :hard
+
   @type t :: %__MODULE__{
           players: [player()],
           hands: %{player() => [Card.t()]},
@@ -35,7 +49,10 @@ defmodule Pozdedal.Engine.Game do
           board: Board.t(),
           harvested: %{player() => [Card.t()]},
           laid_pos: Board.pos() | nil,
+          before_lay: t() | nil,
           hand_size: pos_integer(),
+          mode: mode(),
+          last_claim: nil | {player(), :harvested | {:refused, term()}},
           current: non_neg_integer(),
           phase: :lay | :harvest,
           status: :playing | :finished,
@@ -48,48 +65,54 @@ defmodule Pozdedal.Engine.Game do
     * `:shuffle` — shuffle the cards first (default `true`)
     * `:seed` — integer seed for a reproducible shuffle
     * `:hand_size` — cards per hand (default 2)
+    * `:mode` — see `t:mode/0` (default `:normal`)
   """
   @spec new([player()], [Card.t()], keyword()) ::
-          {:ok, t()} | {:error, :player_count | :not_enough_cards}
+          {:ok, t()} | {:error, :player_count | :not_enough_cards | :bad_option}
   def new(players, cards, opts \\ []) do
     hand_size = Keyword.get(opts, :hand_size, 2)
-    needed = length(@start_positions) + hand_size * length(players)
+    mode = Keyword.get(opts, :mode, :normal)
 
     cond do
+      not is_integer(hand_size) or hand_size < 1 or mode not in @modes ->
+        {:error, :bad_option}
+
       length(players) not in 2..4 ->
         {:error, :player_count}
 
-      length(cards) < needed ->
+      length(cards) < length(@start_positions) + hand_size * length(players) ->
         {:error, :not_enough_cards}
 
       true ->
-        cards = if Keyword.get(opts, :shuffle, true), do: shuffle(cards, opts[:seed]), else: cards
-        {start, rest} = Enum.split(cards, length(@start_positions))
-        {dealt, deck} = Enum.split(rest, hand_size * length(players))
-
-        board =
-          @start_positions
-          |> Enum.zip(start)
-          |> Enum.reduce(Board.new(), fn {pos, card}, b -> Board.put(b, pos, card, 0) end)
-
-        hands =
-          dealt
-          |> Enum.with_index()
-          |> Enum.group_by(
-            fn {_c, i} -> Enum.at(players, rem(i, length(players))) end,
-            &elem(&1, 0)
-          )
-
-        {:ok,
-         %__MODULE__{
-           players: players,
-           hands: hands,
-           deck: deck,
-           board: board,
-           harvested: Map.new(players, &{&1, []}),
-           hand_size: hand_size
-         }}
+        start(players, cards, hand_size, mode, opts)
     end
+  end
+
+  defp start(players, cards, hand_size, mode, opts) do
+    cards = if Keyword.get(opts, :shuffle, true), do: shuffle(cards, opts[:seed]), else: cards
+    {start, rest} = Enum.split(cards, length(@start_positions))
+    {dealt, deck} = Enum.split(rest, hand_size * length(players))
+
+    board =
+      @start_positions
+      |> Enum.zip(start)
+      |> Enum.reduce(Board.new(), fn {pos, card}, b -> Board.put(b, pos, card, 0) end)
+
+    hands =
+      dealt
+      |> Enum.with_index()
+      |> Enum.group_by(fn {_c, i} -> Enum.at(players, rem(i, length(players))) end, &elem(&1, 0))
+
+    {:ok,
+     %__MODULE__{
+       players: players,
+       hands: hands,
+       deck: deck,
+       board: board,
+       harvested: Map.new(players, &{&1, []}),
+       hand_size: hand_size,
+       mode: mode
+     }}
   end
 
   @typedoc "A move as stored in a game's move log."
@@ -98,6 +121,7 @@ defmodule Pozdedal.Engine.Game do
           | {:harvest, [Board.pos()]}
           | :end_turn
           | :pass
+          | :take_back
 
   @doc "Applies one move for `player` (see `t:move/0`)."
   @spec play(t(), player(), move()) :: {:ok, t()} | {:error, term()}
@@ -107,6 +131,7 @@ defmodule Pozdedal.Engine.Game do
   def play(game, player, {:harvest, targets}), do: harvest(game, player, targets)
   def play(game, player, :end_turn), do: end_turn(game, player)
   def play(game, player, :pass), do: pass(game, player)
+  def play(game, player, :take_back), do: take_back(game, player)
   def play(_game, _player, _move), do: {:error, :unknown_move}
 
   @spec current_player(t()) :: player()
@@ -126,26 +151,52 @@ defmodule Pozdedal.Engine.Game do
            hands: Map.put(game.hands, player, hand),
            phase: :harvest,
            laid_pos: pos,
+           before_lay: game,
+           last_claim: nil,
            passed: MapSet.new()
        }}
     end
   end
 
-  @doc "Claims the cards at `targets`; a valid claim takes them and ends the turn."
+  @doc """
+  Claims the cards at `targets`; a valid claim takes them and ends the turn.
+  In `:hard` mode a wrong claim also ends the turn, without a harvest.
+  Either way `last_claim` records the outcome.
+  """
   @spec harvest(t(), player(), [Board.pos()]) :: {:ok, t()} | {:error, term()}
   def harvest(game, player, targets) do
-    with :ok <- check_turn(game, player, :harvest),
-         {:ok, _kind} <- Board.validate_harvest(game.board, game.laid_pos, targets) do
-      targets = Enum.uniq(targets)
-      taken = Enum.map(targets, &Board.at(game.board, &1))
+    with :ok <- check_turn(game, player, :harvest) do
+      case Board.validate_harvest(game.board, game.laid_pos, targets) do
+        {:ok, _kind} ->
+          targets = Enum.uniq(targets)
+          taken = Enum.map(targets, &Board.at(game.board, &1))
 
-      game = %{
-        game
-        | board: Board.remove(game.board, targets),
-          harvested: Map.update!(game.harvested, player, &(&1 ++ taken))
-      }
+          game = %{
+            game
+            | board: Board.remove(game.board, targets),
+              harvested: Map.update!(game.harvested, player, &(&1 ++ taken)),
+              last_claim: {player, :harvested}
+          }
 
-      {:ok, finish_turn(game, player)}
+          {:ok, finish_turn(game, player)}
+
+        {:error, :no_targets} ->
+          {:error, :no_targets}
+
+        {:error, reason} when game.mode == :hard ->
+          {:ok, finish_turn(%{game | last_claim: {player, {:refused, reason}}}, player)}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    end
+  end
+
+  @doc "Outside Hard mode: undoes this turn's lay, so the player lays again."
+  @spec take_back(t(), player()) :: {:ok, t()} | {:error, term()}
+  def take_back(game, player) do
+    with :ok <- check_turn(game, player, :harvest) do
+      if game.mode == :hard, do: {:error, :no_take_back}, else: {:ok, game.before_lay}
     end
   end
 
@@ -213,7 +264,7 @@ defmodule Pozdedal.Engine.Game do
   # Moves play to the next player holding cards, or ends the game when nobody
   # holds cards or everyone holding cards has passed since the last card was laid.
   defp advance(game) do
-    game = %{game | phase: :lay, laid_pos: nil}
+    game = %{game | phase: :lay, laid_pos: nil, before_lay: nil}
     holders = Enum.filter(game.players, &(game.hands[&1] != []))
 
     if holders == [] or Enum.all?(holders, &MapSet.member?(game.passed, &1)) do

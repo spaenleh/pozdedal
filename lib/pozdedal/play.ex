@@ -10,7 +10,7 @@ defmodule Pozdedal.Play do
 
   use Ash.Domain, otp_app: :pozdedal
 
-  alias Pozdedal.{Catalog, Engine}
+  alias Pozdedal.{Catalog, Engine, Settings}
   alias Pozdedal.Engine.CardSetFile
   alias Pozdedal.Play.{Match, Move, Player, Seat}
 
@@ -18,6 +18,7 @@ defmodule Pozdedal.Play do
     resource Player do
       define :register_player, action: :register, args: [:token, :nickname]
       define :get_player_by_token_hash, action: :read, get_by: [:token_hash]
+      define :create_bot, action: :bot, args: [:nickname]
     end
 
     resource Match do
@@ -25,6 +26,7 @@ defmodule Pozdedal.Play do
       define :get_match, action: :read, get_by: [:id]
       define :get_match_by_code, action: :read, get_by: [:code]
       define :active_matches, action: :active_for_player, args: [:player_id]
+      define :configure_match, action: :configure, args: [:settings]
       define :start_match, action: :start
       define :finish_match, action: :finish
     end
@@ -109,6 +111,44 @@ defmodule Pozdedal.Play do
     end
   end
 
+  @doc "Changes the lobby's variant settings (see `Pozdedal.Settings`); only its host may."
+  @spec configure(Match.t(), Player.t(), map()) :: {:ok, Match.t()} | {:error, term()}
+  def configure(%Match{host_id: host_id} = match, %Player{id: host_id}, params) do
+    settings = params |> Settings.parse() |> Settings.to_map()
+
+    with {:ok, match} <- configure_match(match, settings) do
+      broadcast(match.id, :lobby)
+      {:ok, match}
+    end
+  end
+
+  def configure(_match, _player, _params), do: {:error, :not_host}
+
+  @doc "Seats a new bot at the lobby; only its host may."
+  @spec add_bot(Match.t(), Player.t()) :: {:ok, Seat.t()} | {:error, term()}
+  def add_bot(%Match{host_id: host_id} = match, %Player{id: host_id}) do
+    match = Ash.load!(match, seats: :player)
+    taken = for seat <- match.seats, do: seat.player.nickname
+    name = Enum.find(Enum.map(1..4, &"Bot #{&1}"), &(&1 not in taken))
+
+    with {:ok, bot} <- create_bot(name), do: join(match, bot)
+  end
+
+  def add_bot(_match, _player), do: {:error, :not_host}
+
+  @doc "Takes a bot's seat away; only the host may."
+  @spec remove_bot(Match.t(), Player.t(), String.t()) :: :ok | {:error, term()}
+  def remove_bot(%Match{host_id: host_id} = match, %Player{id: host_id}, bot_id) do
+    with {:ok, seat} <- get_seat(match.id, bot_id, load: :player),
+         true <- seat.player.bot || {:error, :not_a_bot},
+         :ok <- leave_seat(seat) do
+      broadcast(match.id, :lobby)
+      :ok
+    end
+  end
+
+  def remove_bot(_match, _player, _bot_id), do: {:error, :not_host}
+
   @doc "Starts the match; only its host may."
   @spec start(Match.t(), Player.t()) :: {:ok, Match.t()} | {:error, term()}
   def start(%Match{host_id: host_id} = match, %Player{id: host_id}) do
@@ -131,9 +171,11 @@ defmodule Pozdedal.Play do
 
   def rebuild(%Match{} = match) do
     players = Enum.map(match.seats, & &1.player_id)
+    settings = Settings.parse(match.settings)
+    opts = [seed: match.seed] ++ Settings.game_opts(settings)
 
     with {:ok, cards} <- engine_cards(match.cards),
-         {:ok, game} <- Engine.Game.new(players, cards, seed: match.seed) do
+         {:ok, game} <- Engine.Game.new(players, cards, opts) do
       Enum.reduce_while(match.moves, {:ok, game}, fn move, {:ok, game} ->
         case Engine.Game.play(game, move.player_id, Move.decode(move.data)) do
           {:ok, game} -> {:cont, {:ok, game}}
@@ -141,6 +183,18 @@ defmodule Pozdedal.Play do
         end
       end)
     end
+  end
+
+  @doc "A card as stored in a match's `cards`."
+  @spec snapshot(Engine.Card.t()) :: map()
+  def snapshot(card) do
+    {rows, treasures} = Engine.Card.to_rows(card)
+
+    %{
+      "id" => to_string(card.id),
+      "rows" => rows,
+      "treasures" => Enum.map(treasures, &to_string/1)
+    }
   end
 
   defp engine_cards(snapshot) do

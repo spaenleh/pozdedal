@@ -10,7 +10,7 @@ defmodule PozdedalWeb.MatchLive do
   import PozdedalWeb.GameComponents
 
   alias Pozdedal.Engine.Game
-  alias Pozdedal.Play
+  alias Pozdedal.{Play, Settings}
   alias Pozdedal.Play.Server
   alias PozdedalWeb.Guest
 
@@ -49,10 +49,15 @@ defmodule PozdedalWeb.MatchLive do
         _ -> nil
       end
 
+    settings = Settings.parse(match.settings)
+
     assign(socket,
       match: match,
       names: Play.names(match),
+      bots: for(seat <- match.seats, seat.player.bot, into: MapSet.new(), do: seat.player_id),
       me: if(seated?, do: player.id),
+      settings: settings,
+      settings_form: to_form(Settings.to_map(settings), as: :settings),
       game: game
     )
   end
@@ -77,6 +82,27 @@ defmodule PozdedalWeb.MatchLive do
 
   def handle_event("leave", _params, socket) do
     case Play.leave(socket.assigns.match, socket.assigns.current_player) do
+      :ok -> {:noreply, socket |> clear_flash() |> reload()}
+      {:error, error} -> {:noreply, put_flash(socket, :error, error_message(error))}
+    end
+  end
+
+  def handle_event("configure", %{"settings" => params}, socket) do
+    case Play.configure(socket.assigns.match, socket.assigns.current_player, params) do
+      {:ok, _match} -> {:noreply, socket |> clear_flash() |> reload()}
+      {:error, error} -> {:noreply, put_flash(socket, :error, error_message(error))}
+    end
+  end
+
+  def handle_event("add_bot", _params, socket) do
+    case Play.add_bot(socket.assigns.match, socket.assigns.current_player) do
+      {:ok, _seat} -> {:noreply, socket |> clear_flash() |> reload()}
+      {:error, error} -> {:noreply, put_flash(socket, :error, error_message(error))}
+    end
+  end
+
+  def handle_event("remove_bot", %{"id" => bot_id}, socket) do
+    case Play.remove_bot(socket.assigns.match, socket.assigns.current_player, bot_id) do
       :ok -> {:noreply, socket |> clear_flash() |> reload()}
       {:error, error} -> {:noreply, put_flash(socket, :error, error_message(error))}
     end
@@ -117,25 +143,14 @@ defmodule PozdedalWeb.MatchLive do
   @impl true
   def handle_info(:lobby, socket), do: {:noreply, reload(socket)}
 
-  def handle_info({:game, game, {player, move}}, socket) do
+  def handle_info({:game, game, {_player, move}}, socket) do
     old = socket.assigns.game
     socket = assign(socket, game: game)
 
     socket =
       if old && turn_key(old) == turn_key(game), do: socket, else: init_turn(socket)
 
-    socket =
-      case move do
-        {:harvest, targets} ->
-          put_flash(
-            socket,
-            :info,
-            "#{name(socket.assigns.names, player)} harvested #{length(targets)} card(s)."
-          )
-
-        _ ->
-          socket
-      end
+    socket = put_claim_flash(socket, game, socket.assigns.names, move)
 
     {:noreply, socket}
   end
@@ -148,7 +163,7 @@ defmodule PozdedalWeb.MatchLive do
 
   defp ensure_player(socket, _params), do: {:ok, socket}
 
-  defp error_message(:not_host), do: "Only the host can start the game."
+  defp error_message(:not_host), do: "Only the host can do that."
   defp error_message(%{__exception__: true} = error), do: first_message(error)
   defp error_message(other), do: inspect(other)
 
@@ -173,7 +188,8 @@ defmodule PozdedalWeb.MatchLive do
   def render(%{game: nil} = assigns) do
     assigns =
       assign(assigns,
-        host?: assigns.current_player && assigns.current_player.id == assigns.match.host_id,
+        host?:
+          assigns.current_player != nil and assigns.current_player.id == assigns.match.host_id,
         invite_url: invite_url(assigns)
       )
 
@@ -185,7 +201,7 @@ defmodule PozdedalWeb.MatchLive do
             Table <span class="font-mono tracking-widest">{@match.code}</span>
           </h1>
           <p class="text-base-content/70">
-            {@match.card_set_name} cards · 2 to 4 players · waiting for the host to start
+            2 to 4 players · waiting for the host to start
           </p>
         </div>
 
@@ -223,22 +239,63 @@ defmodule PozdedalWeb.MatchLive do
           </div>
         </div>
 
+        <div id="match-settings" class="rounded-2xl bg-base-200 p-4 space-y-2">
+          <p class="text-sm font-semibold">Game settings</p>
+          <%= if @host? do %>
+            <.form for={@settings_form} id="settings-form" phx-change="configure">
+              <.settings_fields form={@settings_form} settings={@settings}>
+                <:set_picker>
+                  <p class="text-sm text-base-content/70">Card set: {@match.card_set_name}</p>
+                </:set_picker>
+              </.settings_fields>
+            </.form>
+          <% else %>
+            <p id="settings-summary" class="text-base-content/80">
+              {if @settings.deck == :set, do: "#{@match.card_set_name} cards · "}{Settings.describe(
+                @settings
+              )}
+            </p>
+          <% end %>
+        </div>
+
         <ol id="seats" class="space-y-2">
           <li
             :for={seat <- @match.seats}
             id={"seat-#{seat.position}"}
             class="flex items-center gap-3 rounded-xl bg-base-200 px-4 py-3"
           >
-            <.icon name="hero-user-circle" class="size-6 text-base-content/60" />
+            <.icon
+              name={if seat.player.bot, do: "hero-cpu-chip", else: "hero-user-circle"}
+              class="size-6 text-base-content/60"
+            />
             <span class="font-semibold">{seat.player.nickname}</span>
             <span :if={seat.player_id == @match.host_id} class="badge badge-sm">host</span>
+            <span :if={seat.player.bot} class="badge badge-sm badge-ghost">bot</span>
             <span :if={seat.player_id == @me} class="text-sm text-base-content/60">(you)</span>
+            <button
+              :if={@host? and seat.player.bot}
+              id={"remove-bot-#{seat.position}"}
+              phx-click="remove_bot"
+              phx-value-id={seat.player_id}
+              class="btn btn-ghost btn-xs ml-auto"
+              title="Remove this bot"
+            >
+              <.icon name="hero-x-mark" class="size-4" />
+            </button>
           </li>
           <li
-            :for={_ <- 1..(4 - length(@match.seats))//1}
-            class="rounded-xl border border-dashed border-base-300 px-4 py-3 text-base-content/50"
+            :for={i <- 1..(4 - length(@match.seats))//1}
+            class="flex items-center rounded-xl border border-dashed border-base-300 px-4 py-3 text-base-content/50"
           >
             Free seat
+            <button
+              :if={@host? and i == 1}
+              id="add-bot"
+              phx-click="add_bot"
+              class="btn btn-ghost btn-xs ml-auto"
+            >
+              <.icon name="hero-cpu-chip" class="size-4" /> Add a bot
+            </button>
           </li>
         </ol>
 
@@ -293,6 +350,7 @@ defmodule PozdedalWeb.MatchLive do
         game={@game}
         me={@me}
         names={@names}
+        bots={@bots}
         selected={@selected}
         rotation={@rotation}
         targets={@targets}

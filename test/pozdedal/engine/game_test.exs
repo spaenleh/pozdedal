@@ -43,6 +43,15 @@ defmodule Pozdedal.Engine.GameTest do
 
     test "needs enough cards for the start and the hands" do
       assert {:error, :not_enough_cards} = Game.new([:a, :b], crosses(7))
+      assert {:error, :not_enough_cards} = Game.new([:a, :b], crosses(9), hand_size: 3)
+    end
+
+    test "takes a hand size and a mode" do
+      {:ok, g} = Game.new([:a, :b], crosses(20), hand_size: 4, mode: :hard)
+      assert length(g.hands[:a]) == 4
+      assert g.mode == :hard
+      assert {:error, :bad_option} = Game.new([:a, :b], crosses(20), hand_size: 0)
+      assert {:error, :bad_option} = Game.new([:a, :b], crosses(20), mode: :silly)
     end
 
     test "shuffling is deterministic for a given seed" do
@@ -118,6 +127,35 @@ defmodule Pozdedal.Engine.GameTest do
       assert {:error, :no_common_treasure} = Game.harvest(g, :p1, [{0, 1}])
       assert {:error, :breaks_clump} = Game.harvest(g, :p1, [{1, 0}, {1, 1}])
       assert {:ok, _} = Game.harvest(g, :p1, [{0, 0}, {1, 0}])
+    end
+
+    test "records the outcome in last_claim", %{game: g} do
+      {:ok, g} = Game.harvest(g, :p1, [{1, 0}])
+      assert g.last_claim == {:p1, :harvested}
+    end
+
+    test "in hard mode a wrong claim ends the turn without a harvest", %{game: g} do
+      g = %{g | mode: :hard}
+      assert {:ok, g} = Game.harvest(g, :p1, [{0, 1}])
+      assert g.harvested[:p1] == []
+      assert Board.at(g.board, {0, 1}) != nil
+      assert g.last_claim == {:p1, {:refused, :no_common_treasure}}
+      assert Game.current_player(g) == :p2
+    end
+
+    test "take_back/2 returns the laid card and lets the player lay again", %{game: g} do
+      assert {:ok, back} = Game.take_back(g, :p1)
+      assert back.phase == :lay
+      assert Board.at(back.board, {2, 1}) == nil
+      assert :h1 in hand_ids(back, :p1)
+      assert {:ok, _} = Game.lay(back, :p1, :h1, {-1, 0}, 0)
+      assert {:error, :not_your_turn} = Game.take_back(g, :p2)
+      assert {:error, :wrong_phase} = Game.take_back(back, :p1)
+      assert {:error, :no_take_back} = Game.take_back(%{g | mode: :hard}, :p1)
+    end
+
+    test "in hard mode an empty claim is still just refused", %{game: g} do
+      assert {:error, :no_targets} = Game.harvest(%{g | mode: :hard}, :p1, [])
     end
 
     test "is only possible after laying, by the current player", %{game: g} do

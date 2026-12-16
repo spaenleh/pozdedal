@@ -12,9 +12,9 @@ defmodule PozdedalWeb.GameComponents do
   use Phoenix.Component
 
   import PozdedalWeb.CardComponents
-  import PozdedalWeb.CoreComponents, only: [icon: 1]
+  import PozdedalWeb.CoreComponents, only: [icon: 1, input: 1]
 
-  alias Pozdedal.Engine.{Board, Card, Game}
+  alias Pozdedal.Engine.{Board, Card, Game, HarvestSearch}
 
   @tile 100
   @gap 4
@@ -69,8 +69,9 @@ defmodule PozdedalWeb.GameComponents do
 
   def handle_turn_event("end_turn", _params, _socket), do: {:move, :end_turn}
   def handle_turn_event("pass", _params, _socket), do: {:move, :pass}
+  def handle_turn_event("take_back", _params, _socket), do: {:move, :take_back}
 
-  @turn_events ~w(select rotate key target lay harvest end_turn pass)
+  @turn_events ~w(select rotate key target lay harvest end_turn pass take_back)
 
   @doc "The events `handle_turn_event/3` handles."
   def turn_events, do: @turn_events
@@ -89,6 +90,26 @@ defmodule PozdedalWeb.GameComponents do
   defp hand_card(game, player, id),
     do: Enum.find(Map.get(game.hands, player, []), &(to_string(&1.id) == id))
 
+  @doc """
+  The flash `{kind, message}` for a harvest claim just played, or `nil`: who
+  took how many cards, or in Hard mode why the claim was refused.
+  """
+  def claim_flash(%Game{last_claim: {player, :harvested}}, names, {:harvest, targets}),
+    do: {:info, "#{name(names, player)} harvested #{length(targets)} card(s)."}
+
+  def claim_flash(%Game{last_claim: {player, {:refused, reason}}}, names, {:harvest, _}),
+    do: {:error, "Wrong claim by #{name(names, player)}, turn over. " <> explain(reason)}
+
+  def claim_flash(_game, _names, _move), do: nil
+
+  @doc "Puts `claim_flash/3` on the socket, if any."
+  def put_claim_flash(socket, game, names, move) do
+    case claim_flash(game, names, move) do
+      {kind, message} -> Phoenix.LiveView.put_flash(socket, kind, message)
+      nil -> socket
+    end
+  end
+
   @doc "A sentence explaining why a move was refused."
   def explain(:occupied), do: "That spot is taken."
   def explain(:not_adjacent), do: "A card must touch the board along a side."
@@ -106,6 +127,7 @@ defmodule PozdedalWeb.GameComponents do
 
   def explain(:breaks_clump), do: "Taking these cards would split the board in two."
   def explain(:card_not_in_hand), do: "That card is not in your hand."
+  def explain(:no_take_back), do: "In Hard mode a laid card stays."
   def explain(:not_your_turn), do: "It is not your turn."
   def explain(:wrong_phase), do: "That move is not possible now."
   def explain(:game_over), do: "The game is over."
@@ -120,6 +142,7 @@ defmodule PozdedalWeb.GameComponents do
   attr :game, Game, required: true
   attr :me, :any, default: nil
   attr :names, :map, default: %{}, doc: "player => display name"
+  attr :bots, :any, default: MapSet.new(), doc: "players the computer plays for"
   attr :selected, :string, default: nil
   attr :rotation, :integer, default: 0
   attr :targets, :list, default: []
@@ -138,21 +161,28 @@ defmodule PozdedalWeb.GameComponents do
            do: Card.rotate(card, assigns.rotation),
            else: (_ -> nil)
 
+    hints =
+      if acting? and game.phase == :harvest and game.mode == :easy,
+        do: HarvestSearch.harvestable(game.board, game.laid_pos),
+        else: MapSet.new()
+
     assigns =
       assign(assigns,
         acting?: acting?,
         board: board_view(game, acting? and game.phase == :lay, preview),
-        scores: Game.scores(game)
+        scores: Game.scores(game),
+        hints: hints
       )
 
     ~H"""
     <div id="table" phx-window-keyup={@acting? && "key"} class="space-y-4">
-      <.scoreboard game={@game} scores={@scores} names={@names} me={@me} />
+      <.scoreboard game={@game} scores={@scores} names={@names} me={@me} bots={@bots} />
 
       <.board_svg
         board={@board}
         game={@game}
         targets={@targets}
+        hints={@hints}
         harvesting?={@acting? and @game.phase == :harvest}
       />
 
@@ -166,7 +196,7 @@ defmodule PozdedalWeb.GameComponents do
         <% @acting? and @game.phase == :lay -> %>
           <.hand_panel game={@game} me={@me} selected={@selected} rotation={@rotation} />
         <% @acting? -> %>
-          <.harvest_panel targets={@targets} />
+          <.harvest_panel targets={@targets} mode={@game.mode} hints={MapSet.size(@hints)} />
         <% @me != nil -> %>
           <.hand_panel
             game={@game}
@@ -174,6 +204,11 @@ defmodule PozdedalWeb.GameComponents do
             rotation={0}
             waiting_for={name(@names, Game.current_player(@game))}
           />
+        <% Game.current_player(@game) in @bots -> %>
+          <p id="bot-thinking" class="text-center text-base-content/70">
+            <.icon name="hero-cpu-chip" class="size-5 animate-pulse" />
+            {name(@names, Game.current_player(@game))} is thinking…
+          </p>
         <% true -> %>
           <p id="spectating" class="text-center text-base-content/70">
             Watching: it is {name(@names, Game.current_player(@game))}'s turn.
@@ -226,6 +261,7 @@ defmodule PozdedalWeb.GameComponents do
   attr :scores, :map, required: true
   attr :names, :map, required: true
   attr :me, :any, default: nil
+  attr :bots, :any, default: MapSet.new()
 
   defp scoreboard(assigns) do
     assigns = assign(assigns, :current, Game.current_player(assigns.game))
@@ -243,6 +279,7 @@ defmodule PozdedalWeb.GameComponents do
           )
         ]}
       >
+        <.icon :if={p in @bots} name="hero-cpu-chip" class="size-4 -mt-0.5" />
         <span class="font-semibold">{name(@names, p)}</span>
         <span :if={p == @me} class="opacity-80">(you)</span>
         <span class="opacity-80">
@@ -259,6 +296,7 @@ defmodule PozdedalWeb.GameComponents do
   attr :board, :map, required: true
   attr :game, Game, required: true
   attr :targets, :list, required: true
+  attr :hints, :any, default: MapSet.new(), doc: "positions to highlight as harvestable (Easy)"
   attr :harvesting?, :boolean, required: true
 
   defp board_svg(assigns) do
@@ -318,6 +356,19 @@ defmodule PozdedalWeb.GameComponents do
             fill="none"
             class="stroke-sky-500"
             stroke-width="4"
+          />
+          <rect
+            :if={tile.pos in @hints and tile.pos not in @targets}
+            id={"hint-#{elem(tile.pos, 0)}-#{elem(tile.pos, 1)}"}
+            x={tile.x + 3}
+            y={tile.y + 3}
+            width={@board.size - 6}
+            height={@board.size - 6}
+            rx="6"
+            fill="none"
+            class="stroke-amber-400 animate-pulse pointer-events-none"
+            stroke-width="3"
+            stroke-dasharray="8 5"
           />
           <rect
             :if={tile.pos in @targets}
@@ -430,6 +481,8 @@ defmodule PozdedalWeb.GameComponents do
     do: game.phase == :lay and Board.legal_placements(game.board, card) != []
 
   attr :targets, :list, required: true
+  attr :mode, :atom, required: true
+  attr :hints, :integer, default: 0
 
   defp harvest_panel(assigns) do
     ~H"""
@@ -438,6 +491,16 @@ defmodule PozdedalWeb.GameComponents do
         Click cards on the board that share a treasure with the card you laid
         (ringed in blue) and that a path reaches, then harvest them.
       </p>
+      <p :if={@mode == :easy} id="easy-hint" class="text-sm text-base-content/70">
+        <%= if @hints == 0 do %>
+          Nothing can be harvested this turn.
+        <% else %>
+          Dashed outlines show the {@hints} card(s) you could take.
+        <% end %>
+      </p>
+      <p :if={@mode == :hard} id="hard-warning" class="text-sm text-warning">
+        Hard mode: a wrong claim ends your turn.
+      </p>
       <div class="flex flex-wrap gap-2">
         <button id="harvest" phx-click="harvest" class="btn btn-primary" disabled={@targets == []}>
           Harvest {length(@targets)} card(s)
@@ -445,8 +508,83 @@ defmodule PozdedalWeb.GameComponents do
         <button id="end-turn" phx-click="end_turn" class="btn btn-ghost">
           End turn without harvesting
         </button>
+        <button
+          :if={@mode != :hard}
+          id="take-back"
+          phx-click="take_back"
+          class="btn btn-ghost ml-auto"
+          title="Pick the card up again and lay it elsewhere"
+        >
+          <.icon name="hero-arrow-uturn-left" class="size-4" /> Take back the card
+        </button>
       </div>
     </div>
+    """
+  end
+
+  @doc """
+  The variant fields of a setup form (`Pozdedal.Settings`). `settings` is the
+  parsed current value, used to show the generator fields only when needed.
+  """
+  attr :form, Phoenix.HTML.Form, required: true
+  attr :settings, Pozdedal.Settings, required: true
+  slot :set_picker, doc: "shown when playing with a card set"
+
+  def settings_fields(assigns) do
+    ~H"""
+    <fieldset id="settings-fields" class="space-y-1">
+      <div class="grid grid-cols-2 gap-x-3">
+        <.input
+          field={@form[:deck]}
+          type="select"
+          label="Cards"
+          value={@settings.deck}
+          options={[{"A card set", "set"}, {"Random cards", "generated"}]}
+        />
+        <.input
+          field={@form[:hand_size]}
+          type="select"
+          label="Hand size"
+          value={@settings.hand_size}
+          options={Enum.map(Pozdedal.Settings.hand_sizes(), &{"#{&1} card(s)", &1})}
+        />
+      </div>
+      {if @settings.deck == :set, do: render_slot(@set_picker)}
+      <div :if={@settings.deck == :generated} id="generator-fields" class="grid grid-cols-3 gap-x-3">
+        <.input
+          field={@form[:card_count]}
+          type="select"
+          label="Cards in the game"
+          value={@settings.card_count}
+          options={Pozdedal.Settings.card_counts()}
+        />
+        <.input
+          field={@form[:treasures]}
+          type="select"
+          label="Treasures per card"
+          value={@settings.treasures}
+          options={Pozdedal.Settings.treasure_counts()}
+        />
+        <.input
+          field={@form[:kinds]}
+          type="select"
+          label="Treasure kinds"
+          value={@settings.kinds}
+          options={Pozdedal.Settings.kind_counts()}
+        />
+      </div>
+      <.input
+        field={@form[:mode]}
+        type="select"
+        label="Mode"
+        value={@settings.mode}
+        options={
+          Enum.map(Pozdedal.Settings.modes(), fn m ->
+            {"#{Pozdedal.Settings.mode_label(m)}: #{Pozdedal.Settings.mode_help(m)}", m}
+          end)
+        }
+      />
+    </fieldset>
     """
   end
 

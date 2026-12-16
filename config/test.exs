@@ -47,3 +47,4 @@ config :phoenix,
 
 # Dev-only tools (card editor) are exercised by the test suite
 config :pozdedal, dev_routes: true
+config :pozdedal, bot_delay: 0

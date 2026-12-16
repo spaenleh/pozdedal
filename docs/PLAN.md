@@ -12,7 +12,8 @@ Our own art (SVG treasure icons); no reuse of the physical card illustrations.
   The source treasure is inferred: all targets must match the *same* treasure on the laid card (only one of its two treasures harvests per turn).
   Each target must be reachable by path on the board right after laying; after removing all targets together the board must still be one side-connected clump.
   Whole target cards are taken (their second treasure too). All-or-nothing.
-- **Modes**: Normal (v1) wrong claim is explained, retry allowed. Easy (later) highlights harvestable cards. Hard (later) wrong claim ends the turn.
+- **Modes** (chosen per game): Normal: a wrong claim is explained, retry allowed. Easy: also outlines every card that belongs to at least one valid harvest (not which group is best). Hard: a wrong claim ends the turn with no harvest.
+- **Take back**: in Easy and Normal, after laying (before harvesting or ending the turn) the player may pick the card up again and lay it elsewhere. Not in Hard.
 - **Turn**: lay → optional harvest → draw back to 2. If no card can be laid: pass, keep hand.
 - **End**: deck and hands empty, or every player still holding cards passed in a row. Most harvested cards wins; ties shared.
 - **Visibility**: hands hidden; board, deck count and harvested piles public.
@@ -33,3 +34,9 @@ Our own art (SVG treasure icons); no reuse of the physical card illustrations.
 3. **M3** local hot-seat LiveView play.
 4. **M4** online multiplayer (lobby, invite link, PubSub, rejoin) + Docker.
 5. **M5** variants: random tiles, treasure counts, hand size, Easy/Hard modes, bot.
+
+## Variants (M5, settled 2026-12-16)
+
+- **Settings** (hot-seat setup form, or the host in the online lobby): cards from a card set or random cards; hand size 1–4 (default 2); mode Easy/Normal/Hard.
+- **Random cards**: a fresh 5×5 set generated from the game seed: 30/50/70 cards, 1–3 treasures per card, 8–25 treasure kinds (kinds dealt evenly, never twice on a card). Each card has 2–4 doors (one per side, never in a corner) joined by corridors, sometimes split in two, sometimes a dead end. Online, the generated cards are stored on the match when it starts. Scoring stays "cards harvested".
+- **Bot**: one greedy level. Tries every hand card × spot × rotation, keeps a lay allowing the largest harvest (random among ties), always claims correctly, passes only when nothing fits. Plays after ~1 s. Hot-seat: any seat can be a bot (at least one person). Online: the host adds/removes bot seats in the lobby; the match server plays them.

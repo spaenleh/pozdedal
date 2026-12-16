@@ -135,4 +135,80 @@ defmodule Pozdedal.PlayTest do
       assert {:error, :not_started} = Server.game(match.id)
     end
   end
+
+  describe "variants" do
+    test "the host configures the lobby; values are checked", %{ann: ann, bob: bob} do
+      {:ok, match} = Play.open(ann)
+      assert {:error, :not_host} = Play.configure(match, bob, %{"hand_size" => "3"})
+
+      {:ok, match} =
+        Play.configure(match, ann, %{"hand_size" => "3", "mode" => "hard", "kinds" => "999"})
+
+      assert match.settings["hand_size"] == 3
+      assert match.settings["mode"] == "hard"
+      assert match.settings["kinds"] == 25
+
+      {:ok, _} = Play.join(match, bob)
+      {:ok, match} = Play.start(match, ann)
+      {:ok, game} = Server.game(match.id)
+      assert game.mode == :hard
+      assert length(game.hands[ann.id]) == 3
+
+      assert {:error, _} = Play.configure(match, ann, %{"hand_size" => "1"})
+    end
+
+    test "a generated deck is made from the seed when the game starts", %{ann: ann, bob: bob} do
+      {:ok, match} = Play.open(ann)
+      {:ok, match} = Play.configure(match, ann, %{"deck" => "generated", "card_count" => "30"})
+      {:ok, _} = Play.join(match, bob)
+      {:ok, match} = Play.start(match, ann)
+
+      assert match.card_set_name == "Random"
+      assert length(match.cards) == 30
+      assert hd(match.cards)["id"] == "g01"
+      assert {:ok, _game} = Server.game(match.id)
+    end
+
+    test "the host adds and removes bots", %{ann: ann, bob: bob} do
+      {:ok, match} = Play.open(ann)
+      assert {:error, :not_host} = Play.add_bot(match, bob)
+      {:ok, seat} = Play.add_bot(match, ann)
+      {:ok, _} = Play.add_bot(match, ann)
+
+      match = Ash.load!(match, [seats: :player], reuse_values?: false)
+      assert Enum.map(match.seats, & &1.player.nickname) == ["Ann", "Bot 1", "Bot 2"]
+
+      assert {:error, :not_a_bot} = Play.remove_bot(match, ann, ann.id)
+      assert :ok = Play.remove_bot(match, ann, seat.player_id)
+      {:ok, _} = Play.add_bot(match, ann)
+      match = Ash.load!(match, [seats: :player], reuse_values?: false)
+      assert Enum.map(match.seats, & &1.player.nickname) == ["Ann", "Bot 2", "Bot 1"]
+    end
+
+    test "the server plays the bots' turns", %{ann: ann} do
+      {:ok, match} = Play.open(ann)
+      {:ok, bot_seat} = Play.add_bot(match, ann)
+      {:ok, match} = Play.start(match, ann)
+      Play.subscribe(match.id)
+
+      {:ok, game} = Server.game(match.id)
+      assert {:error, :not_your_turn} = Server.play(match.id, bot_seat.player_id, :end_turn)
+
+      {player, lay} = a_lay(game)
+      {:ok, _} = Server.play(match.id, player, lay)
+      {:ok, _} = Server.play(match.id, player, :end_turn)
+
+      game = await_turn_back(bot_seat.player_id)
+      assert game.status == :finished or Game.current_player(game) == ann.id
+    end
+  end
+
+  # Bot moves until the turn leaves the bot (a lay then end/harvest, or a pass).
+  defp await_turn_back(bot) do
+    assert_receive {:game, game, {^bot, _move}}, 2000
+
+    if game.status == :playing and Game.current_player(game) == bot,
+      do: await_turn_back(bot),
+      else: game
+  end
 end

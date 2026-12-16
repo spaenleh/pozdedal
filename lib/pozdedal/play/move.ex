@@ -52,6 +52,7 @@ defmodule Pozdedal.Play.Move do
 
   def encode(:end_turn), do: %{"kind" => "end_turn"}
   def encode(:pass), do: %{"kind" => "pass"}
+  def encode(:take_back), do: %{"kind" => "take_back"}
 
   @doc "The inverse of `encode/1` (keys may be strings or atoms)."
   @spec decode(map()) :: Pozdedal.Engine.Game.move()
@@ -63,6 +64,7 @@ defmodule Pozdedal.Play.Move do
       "harvest" -> {:harvest, Enum.map(data["targets"], fn [c, r] -> {c, r} end)}
       "end_turn" -> :end_turn
       "pass" -> :pass
+      "take_back" -> :take_back
     end
   end
 end

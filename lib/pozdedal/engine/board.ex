@@ -165,20 +165,35 @@ defmodule Pozdedal.Engine.Board do
   end
 
   defp unreachable_targets(board, laid_pos, targets, kind) do
+    reached = reached_cells(board, laid_pos, kind)
+    {kind, Enum.reject(targets, &treasure_reached?(board, reached, &1, kind))}
+  end
+
+  @doc """
+  The cards (other than the laid one) whose `kind` treasure a path reaches
+  from a `kind` treasure of the card at `laid_pos`.
+  """
+  @spec reachable_cards(t(), pos(), atom()) :: [pos()]
+  def reachable_cards(board, laid_pos, kind) do
+    reached = reached_cells(board, laid_pos, kind)
+
+    for {pos, _card} <- Enum.sort(board.tiles),
+        pos != laid_pos,
+        treasure_reached?(board, reached, pos, kind),
+        do: pos
+  end
+
+  defp reached_cells(board, laid_pos, kind) do
     paths = global_paths(board)
     sources = treasure_cells(laid_pos, at(board, laid_pos), kind)
 
-    reached =
-      flood(sources, MapSet.new(sources), fn cell ->
-        @sides |> Enum.map(&step(cell, &1)) |> Enum.filter(&MapSet.member?(paths, &1))
-      end)
+    flood(sources, MapSet.new(sources), fn cell ->
+      @sides |> Enum.map(&step(cell, &1)) |> Enum.filter(&MapSet.member?(paths, &1))
+    end)
+  end
 
-    unreachable =
-      Enum.reject(targets, fn pos ->
-        pos |> treasure_cells(at(board, pos), kind) |> Enum.any?(&MapSet.member?(reached, &1))
-      end)
-
-    {kind, unreachable}
+  defp treasure_reached?(board, reached, pos, kind) do
+    pos |> treasure_cells(at(board, pos), kind) |> Enum.any?(&MapSet.member?(reached, &1))
   end
 
   # -- geometry ---------------------------------------------------------------

@@ -93,4 +93,28 @@ defmodule PozdedalWeb.MatchLiveTest do
     refute has_element?(view, "#join-match")
     assert ann.id == match.host_id
   end
+
+  test "the host sets the variant and adds a bot; others see a summary", %{match: match} do
+    {:ok, host, _} = live(browser("tok-ann"), ~p"/g/#{match.code}")
+    {:ok, guest, _} = live(browser("tok-bob"), ~p"/g/#{match.code}")
+    refute has_element?(guest, "#settings-form")
+    refute has_element?(guest, "#add-bot")
+
+    host
+    |> form("#settings-form", settings: %{deck: "generated", hand_size: "3", mode: "easy"})
+    |> render_change()
+
+    assert has_element?(host, "#generator-fields")
+    assert render(guest) =~ "hand of 3"
+    assert has_element?(guest, "#settings-summary", "Easy")
+
+    host |> element("#add-bot") |> render_click()
+    assert has_element?(host, "#seat-1", "Bot 1")
+    assert has_element?(host, "#remove-bot-1")
+
+    host |> element("#start-match") |> render_click()
+    assert has_element?(host, "#board")
+    assert has_element?(host, "#score-0", "3 in hand")
+    assert has_element?(host, "#score-1", "Bot 1")
+  end
 end

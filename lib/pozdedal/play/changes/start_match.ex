@@ -1,5 +1,11 @@
 defmodule Pozdedal.Play.Changes.StartMatch do
-  @moduledoc "Moves a lobby with 2 to 4 seated players into play."
+  @moduledoc """
+  Moves a lobby with 2 to 4 seated players into play. With a generated deck
+  (see `Pozdedal.Settings`) the cards are generated from the match seed now
+  and stored, so the game never depends on a later version of the generator.
+  """
+
+  alias Pozdedal.Settings
 
   use Ash.Resource.Change
 
@@ -15,7 +21,23 @@ defmodule Pozdedal.Play.Changes.StartMatch do
         Ash.Changeset.add_error(changeset, "at least two players are needed")
 
       true ->
-        Ash.Changeset.force_change_attribute(changeset, :status, :playing)
+        changeset
+        |> Ash.Changeset.force_change_attribute(:status, :playing)
+        |> generate_cards(match)
+    end
+  end
+
+  defp generate_cards(changeset, match) do
+    case Settings.parse(match.settings) do
+      %Settings{deck: :generated} = settings ->
+        cards = settings |> Settings.cards(match.seed, []) |> Enum.map(&Pozdedal.Play.snapshot/1)
+
+        changeset
+        |> Ash.Changeset.force_change_attribute(:cards, cards)
+        |> Ash.Changeset.force_change_attribute(:card_set_name, "Random")
+
+      _ ->
+        changeset
     end
   end
 end
