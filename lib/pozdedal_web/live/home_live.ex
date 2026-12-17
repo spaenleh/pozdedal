@@ -73,13 +73,12 @@ defmodule PozdedalWeb.HomeLive do
     <Layouts.app flash={@flash}>
       <div class="mx-auto max-w-xl space-y-8">
         <div class="text-center space-y-2">
-          <h1 class="text-4xl font-bold tracking-tight">Pozdedal</h1>
-          <p class="text-base-content/70">
+          <h1 class="text-4xl font-extrabold tracking-tight sm:text-5xl">
             Lay maze cards, join the corridors, harvest the treasures.
-          </p>
+          </h1>
         </div>
 
-        <section :if={!@current_player or @editing_name?} class="rounded-2xl bg-base-200 p-6">
+        <section :if={!@current_player or @editing_name?} class="toy-panel p-6">
           <.form for={@name_form} id="nickname-form" phx-submit="nickname" class="space-y-2">
             <.input
               field={@name_form[:nickname]}
@@ -108,9 +107,9 @@ defmodule PozdedalWeb.HomeLive do
               for={@create_form}
               id="create-form"
               phx-submit="create"
-              class="rounded-2xl bg-base-200 p-5 flex flex-col gap-3"
+              class="toy-panel p-5 flex flex-col gap-3"
             >
-              <h2 class="font-semibold">Online game</h2>
+              <h2 class="text-lg font-extrabold">Online game</h2>
               <p class="text-sm text-base-content/70 flex-1">
                 Open a table and send the link to up to three friends.
               </p>
@@ -128,9 +127,9 @@ defmodule PozdedalWeb.HomeLive do
               for={@code_form}
               id="join-form"
               phx-submit="join"
-              class="rounded-2xl bg-base-200 p-5 flex flex-col gap-3"
+              class="toy-panel p-5 flex flex-col gap-3"
             >
-              <h2 class="font-semibold">Join a game</h2>
+              <h2 class="text-lg font-extrabold">Join a game</h2>
               <p class="text-sm text-base-content/70 flex-1">Got a code from a friend?</p>
               <.input
                 field={@code_form[:code]}
@@ -143,12 +142,12 @@ defmodule PozdedalWeb.HomeLive do
           </section>
 
           <section :if={@matches != []} id="my-games" class="space-y-2">
-            <h2 class="font-semibold">Your games</h2>
+            <h2 class="text-lg font-extrabold">Your games</h2>
             <.link
               :for={match <- @matches}
               id={"my-game-#{match.code}"}
               navigate={~p"/g/#{match.code}"}
-              class="flex items-center justify-between rounded-xl bg-base-200 px-4 py-3 transition hover:bg-base-300"
+              class="flex items-center justify-between toy-panel toy-panel-sm px-4 py-3 transition hover:bg-accent"
             >
               <span>
                 <span class="font-mono tracking-widest">{match.code}</span>

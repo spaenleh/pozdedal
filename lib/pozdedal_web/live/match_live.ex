@@ -27,6 +27,7 @@ defmodule PozdedalWeb.MatchLive do
            name_form: to_form(%{"nickname" => ""}, as: :guest)
          )
          |> put_match(match)
+         |> init_recaps()
          |> init_turn()}
 
       {:error, _} ->
@@ -143,9 +144,9 @@ defmodule PozdedalWeb.MatchLive do
   @impl true
   def handle_info(:lobby, socket), do: {:noreply, reload(socket)}
 
-  def handle_info({:game, game, {_player, move}}, socket) do
+  def handle_info({:game, game, {player, move}}, socket) do
     old = socket.assigns.game
-    socket = assign(socket, game: game)
+    socket = socket |> assign(game: game) |> track_move(old, game, player, move)
 
     socket =
       if old && turn_key(old) == turn_key(game), do: socket, else: init_turn(socket)
@@ -205,7 +206,7 @@ defmodule PozdedalWeb.MatchLive do
           </p>
         </div>
 
-        <div class="rounded-2xl bg-base-200 p-4 space-y-2">
+        <div class="toy-panel p-4 space-y-2">
           <p class="text-sm font-semibold">Invite friends with this link</p>
           <div class="flex gap-2">
             <input
@@ -239,7 +240,7 @@ defmodule PozdedalWeb.MatchLive do
           </div>
         </div>
 
-        <div id="match-settings" class="rounded-2xl bg-base-200 p-4 space-y-2">
+        <div id="match-settings" class="toy-panel p-4 space-y-2">
           <p class="text-sm font-semibold">Game settings</p>
           <%= if @host? do %>
             <.form for={@settings_form} id="settings-form" phx-change="configure">
@@ -253,7 +254,8 @@ defmodule PozdedalWeb.MatchLive do
             <p id="settings-summary" class="text-base-content/80">
               {if @settings.deck == :set, do: "#{@match.card_set_name} cards · "}{Settings.describe(
                 @settings
-              )}
+              )}{if MapSet.size(@bots) > 0,
+                do: " · #{Settings.bot_level_label(@settings.bot_level)} bots"}
             </p>
           <% end %>
         </div>
@@ -262,7 +264,7 @@ defmodule PozdedalWeb.MatchLive do
           <li
             :for={seat <- @match.seats}
             id={"seat-#{seat.position}"}
-            class="flex items-center gap-3 rounded-xl bg-base-200 px-4 py-3"
+            class="flex items-center gap-3 toy-panel toy-panel-sm px-4 py-3"
           >
             <.icon
               name={if seat.player.bot, do: "hero-cpu-chip", else: "hero-user-circle"}
@@ -351,6 +353,7 @@ defmodule PozdedalWeb.MatchLive do
         me={@me}
         names={@names}
         bots={@bots}
+        recaps={@recaps}
         selected={@selected}
         rotation={@rotation}
         targets={@targets}

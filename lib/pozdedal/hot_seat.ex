@@ -4,7 +4,8 @@ defmodule Pozdedal.HotSeat do
   reconnect finds the game again. Games are lost when the server restarts and
   dropped after a day without a move.
 
-  An entry is the game and the set of players the computer plays for.
+  An entry is the game, the set of players the computer plays for and the
+  level it plays them at.
   """
 
   use GenServer
@@ -17,13 +18,17 @@ defmodule Pozdedal.HotSeat do
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
-  @type entry :: %{game: Game.t(), bots: MapSet.t(Game.player())}
+  @type entry :: %{
+          game: Game.t(),
+          bots: MapSet.t(Game.player()),
+          bot_level: Pozdedal.Engine.Bot.level()
+        }
 
   @doc "Stores a new game and returns its id."
-  @spec create(Game.t(), MapSet.t(Game.player())) :: String.t()
-  def create(%Game{} = game, bots \\ MapSet.new()) do
+  @spec create(Game.t(), MapSet.t(Game.player()), Pozdedal.Engine.Bot.level()) :: String.t()
+  def create(%Game{} = game, bots \\ MapSet.new(), bot_level \\ :casual) do
     id = 9 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
-    :ets.insert(@table, {id, %{game: game, bots: bots}, now()})
+    :ets.insert(@table, {id, %{game: game, bots: bots, bot_level: bot_level}, now()})
     id
   end
 
@@ -39,8 +44,11 @@ defmodule Pozdedal.HotSeat do
   @spec put(String.t(), Game.t()) :: :ok
   def put(id, %Game{} = game) do
     case fetch(id) do
-      {:ok, entry} -> :ets.insert(@table, {id, %{entry | game: game}, now()})
-      :error -> :ets.insert(@table, {id, %{game: game, bots: MapSet.new()}, now()})
+      {:ok, entry} ->
+        :ets.insert(@table, {id, %{entry | game: game}, now()})
+
+      :error ->
+        :ets.insert(@table, {id, %{game: game, bots: MapSet.new(), bot_level: :casual}, now()})
     end
 
     :ok

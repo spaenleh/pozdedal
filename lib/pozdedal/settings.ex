@@ -9,9 +9,15 @@ defmodule Pozdedal.Settings do
   card and number of treasure `kinds`).
   """
 
-  alias Pozdedal.Engine.Generator
+  alias Pozdedal.Engine.{Bot, Generator}
 
-  defstruct hand_size: 2, mode: :normal, deck: :set, card_count: 50, treasures: 2, kinds: 25
+  defstruct hand_size: 2,
+            mode: :normal,
+            deck: :set,
+            card_count: 50,
+            treasures: 2,
+            kinds: 25,
+            bot_level: :casual
 
   @type t :: %__MODULE__{
           hand_size: pos_integer(),
@@ -19,7 +25,8 @@ defmodule Pozdedal.Settings do
           deck: :set | :generated,
           card_count: pos_integer(),
           treasures: 1..3,
-          kinds: pos_integer()
+          kinds: pos_integer(),
+          bot_level: Bot.level()
         }
 
   @hand_sizes 1..4
@@ -52,7 +59,8 @@ defmodule Pozdedal.Settings do
       deck: one_of(params["deck"], @decks, default.deck),
       card_count: int_in(params["card_count"], @card_counts, default.card_count),
       treasures: int_in(params["treasures"], @treasure_counts, default.treasures),
-      kinds: int_in(params["kinds"], @kind_counts, default.kinds)
+      kinds: int_in(params["kinds"], @kind_counts, default.kinds),
+      bot_level: one_of(params["bot_level"], Bot.levels(), default.bot_level)
     }
   end
 
@@ -90,6 +98,14 @@ defmodule Pozdedal.Settings do
 
     Enum.join(Enum.reject([deck, "hand of #{s.hand_size}", mode_label(s.mode)], &is_nil/1), " · ")
   end
+
+  def bot_level_label(:beginner), do: "Beginner"
+  def bot_level_label(:casual), do: "Casual"
+  def bot_level_label(:expert), do: "Expert"
+
+  def bot_level_help(:beginner), do: "plays at random, misses harvests"
+  def bot_level_help(:casual), do: "sees some good moves, not all"
+  def bot_level_help(:expert), do: "always finds the biggest harvest"
 
   def mode_label(:easy), do: "Easy"
   def mode_label(:normal), do: "Normal"

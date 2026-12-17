@@ -26,6 +26,7 @@ defmodule PozdedalWeb.PlayLive do
        game: nil,
        game_id: nil,
        bots: MapSet.new(),
+       bot_level: :casual,
        step: 0,
        seed: parse_seed(params["seed"]),
        sets: card_sets()
@@ -47,10 +48,14 @@ defmodule PozdedalWeb.PlayLive do
         {:noreply, socket}
 
       match?({:ok, _}, HotSeat.fetch(id)) ->
-        {:ok, %{game: game, bots: bots}} = HotSeat.fetch(id)
+        {:ok, %{game: game, bots: bots} = entry} = HotSeat.fetch(id)
 
         {:noreply,
-         socket |> assign(game: game, game_id: id, bots: bots) |> new_turn() |> schedule_bot()}
+         socket
+         |> assign(game: game, game_id: id, bots: bots, bot_level: entry.bot_level)
+         |> init_recaps()
+         |> new_turn()
+         |> schedule_bot()}
 
       true ->
         {:noreply,
@@ -140,7 +145,7 @@ defmodule PozdedalWeb.PlayLive do
     bot = Game.current_player(game)
 
     if game.status == :playing and bot in socket.assigns.bots,
-      do: {:noreply, play(socket, Bot.choose(game, bot))},
+      do: {:noreply, play(socket, Bot.choose(game, bot, level: socket.assigns.bot_level))},
       else: {:noreply, socket}
   end
 
@@ -174,12 +179,13 @@ defmodule PozdedalWeb.PlayLive do
 
     case Game.new(names, cards, [seed: seed] ++ Settings.game_opts(settings)) do
       {:ok, game} ->
-        id = HotSeat.create(game, bots)
+        id = HotSeat.create(game, bots, settings.bot_level)
 
         {:noreply,
          socket
          |> clear_flash()
-         |> assign(game: game, game_id: id, bots: bots)
+         |> assign(game: game, game_id: id, bots: bots, bot_level: settings.bot_level)
+         |> init_recaps()
          |> new_turn()
          |> schedule_bot()
          |> push_patch(to: ~p"/local/#{id}")}
@@ -204,6 +210,7 @@ defmodule PozdedalWeb.PlayLive do
           socket
           |> clear_flash()
           |> assign(game: new_game, step: socket.assigns.step + 1)
+          |> track_move(game, new_game, player, move)
           |> init_turn()
           |> put_claim_flash(new_game, %{}, move)
 
@@ -319,12 +326,13 @@ defmodule PozdedalWeb.PlayLive do
         game={@game}
         me={@me}
         bots={@bots}
+        recaps={@recaps}
         selected={@selected}
         rotation={@rotation}
         targets={@targets}
       >
         <:panel :if={not @revealed? and @player not in @bots}>
-          <div id="curtain" class="rounded-2xl bg-base-200 p-6 text-center space-y-3">
+          <div id="curtain" class="toy-panel p-6 text-center space-y-3">
             <p class="text-lg">Pass the screen to <strong>{@player}</strong>.</p>
             <button id="reveal" phx-click="reveal" class="btn btn-primary">
               Show {@player}'s hand

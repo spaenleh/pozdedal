@@ -108,7 +108,7 @@ defmodule PozdedalWeb.PlayLiveTest do
 
     html = view |> element("#harvest") |> render_click()
     assert html =~ "Ann harvested 1 card(s)"
-    assert has_element?(view, "#score-0", "1 harvested")
+    assert has_element?(view, "#points-0", "1")
   end
 
   # A seed whose first turn lets Ann lay `card` and harvest `target`.
@@ -179,7 +179,42 @@ defmodule PozdedalWeb.PlayLiveTest do
     view |> element("#end-turn") |> render_click()
 
     assert await(view, "#hand-panel:not(:has(#waiting))")
-    assert has_element?(view, "#score-0.bg-primary")
+    assert has_element?(view, "#score-0.is-current")
+
+    # what the bot did is summed up and can be replayed
+    assert has_element?(view, "#recaps", "Bot 1")
+    assert has_element?(view, "#recaps", "laid")
+    assert has_element?(view, "#replay")
+    assert has_element?(view, "#board .pz-lay #recap-laid")
+  end
+
+  # A hand card's picture, without its (size) classes.
+  defp drawing(view, card),
+    do:
+      view
+      |> element("#hand-#{card.id} svg")
+      |> render()
+      |> String.replace(~r/ class="[^"]*"/, "")
+
+  test "selecting another card starts it upright", %{conn: conn, cards: cards} do
+    game = engine_game(cards, 7)
+    {view, _path} = start(conn, 7)
+    view |> element("#reveal") |> render_click()
+    [a, b | _] = game.hands["Ann"]
+
+    upright = drawing(view, b)
+
+    view |> element("#hand-#{a.id}") |> render_click()
+    view |> element("#rotate-right") |> render_click()
+    view |> element("#hand-#{b.id}") |> render_click()
+    assert drawing(view, b) == upright
+
+    # and so does the same card picked up again
+    view |> element("#rotate-right") |> render_click()
+    refute drawing(view, b) == upright
+    view |> element("#hand-#{b.id}") |> render_click()
+    view |> element("#hand-#{b.id}") |> render_click()
+    assert drawing(view, b) == upright
   end
 
   test "everyone being a bot is refused", %{conn: conn} do
@@ -206,7 +241,7 @@ defmodule PozdedalWeb.PlayLiveTest do
     html = view |> element("#harvest") |> render_click()
     assert html =~ "turn over"
     assert has_element?(view, "#curtain", "Bob")
-    assert has_element?(view, "#score-0", "0 harvested")
+    assert has_element?(view, "#points-0", "0")
   end
 
   defp bad_claim_seed(cards) do

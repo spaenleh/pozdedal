@@ -19,7 +19,15 @@ defmodule Pozdedal.SettingsTest do
   end
 
   test "round-trips through the stored map" do
-    s = %Settings{hand_size: 1, mode: :easy, deck: :generated, treasures: 3, kinds: 8}
+    s = %Settings{
+      hand_size: 1,
+      mode: :easy,
+      deck: :generated,
+      treasures: 3,
+      kinds: 8,
+      bot_level: :expert
+    }
+
     assert s |> Settings.to_map() |> Settings.parse() == s
     assert Settings.to_map(s)["mode"] == "easy"
   end

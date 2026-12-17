@@ -15,7 +15,7 @@ defmodule Pozdedal.Play.Server do
   require Logger
 
   alias Pozdedal.Engine.{Bot, Game}
-  alias Pozdedal.Play
+  alias Pozdedal.{Play, Settings}
   alias Pozdedal.Play.Move
 
   @registry Pozdedal.Play.Registry
@@ -69,7 +69,16 @@ defmodule Pozdedal.Play.Server do
     with {:ok, match} <- Play.get_match(match_id, load: [:moves, seats: :player]),
          {:ok, game} <- Play.rebuild(match) do
       bots = for seat <- match.seats, seat.player.bot, into: MapSet.new(), do: seat.player_id
-      state = %{match: match, game: game, moves: length(match.moves), bots: bots}
+      level = Settings.parse(match.settings).bot_level
+
+      state = %{
+        match: match,
+        game: game,
+        moves: length(match.moves),
+        bots: bots,
+        bot_level: level
+      }
+
       {:ok, schedule_bot(state), @idle}
     else
       {:error, reason} -> {:stop, reason}
@@ -101,7 +110,7 @@ defmodule Pozdedal.Play.Server do
 
     state =
       if game.status == :playing and MapSet.member?(state.bots, bot) do
-        case apply_move(state, bot, Bot.choose(game, bot)) do
+        case apply_move(state, bot, Bot.choose(game, bot, level: state.bot_level)) do
           {:ok, state} ->
             state
 

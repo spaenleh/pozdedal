@@ -62,7 +62,7 @@ defmodule Pozdedal.Engine.GeneratorTest do
           {:halt, game}
         else
           p = Game.current_player(game)
-          {:ok, game} = Game.play(game, p, Bot.choose(game, p, :rand.seed_s(:exsss, 1)))
+          {:ok, game} = Game.play(game, p, Bot.choose(game, p, rng: :rand.seed_s(:exsss, 1)))
           {:cont, game}
         end
       end)

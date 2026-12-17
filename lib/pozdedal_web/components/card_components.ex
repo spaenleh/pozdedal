@@ -9,9 +9,9 @@ defmodule PozdedalWeb.CardComponents do
 
   alias Pozdedal.Engine.Card
 
-  @wall "#1d5f6b"
-  @wall_edge "#123f48"
-  @path "#f2e6cc"
+  @wall "#2d6a4f"
+  @wall_edge "#1b1b2f"
+  @path "#fff3d6"
 
   @emoji %{
     bat: "🦇",
@@ -70,7 +70,16 @@ defmodule PozdedalWeb.CardComponents do
         fill={path()}
         shape-rendering="crispEdges"
       />
-      <rect x="0.5" y="0.5" width="99" height="99" rx="6" fill="none" stroke={wall_edge()} />
+      <rect
+        x="1.25"
+        y="1.25"
+        width="97.5"
+        height="97.5"
+        rx="6"
+        fill="none"
+        stroke={wall_edge()}
+        stroke-width="2.5"
+      />
       <text
         :for={c <- @cells}
         :if={c.treasure}
